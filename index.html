@@ -1,0 +1,554 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flashcard Quiz</title>
+<style>
+  :root { color-scheme:light dark; --bg:light-dark(#fff,#0d1f1b); --ink:light-dark(#10231e,#eef5f1); --soft:light-dark(#51635c,#a5bab1); --line:light-dark(#71837b,#6f8a80); --card:light-dark(#fff,#15302a); --go:light-dark(#00463c,#a9e6c6); --go-ink:light-dark(#fff,#0d1f1b); --bad:light-dark(#b3331f,#ff9d8a); }
+  :root[data-theme=light] { color-scheme:light; } :root[data-theme=dark] { color-scheme:dark; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:18px/1.5 system-ui,sans-serif; }
+  main { max-width:680px; margin:0 auto; padding-block:24px 48px; padding-left:max(16px,env(safe-area-inset-left,0px)); padding-right:max(16px,env(safe-area-inset-right,0px)); }
+  h1 { font-size:1.6rem; margin:0 0 4px; }
+  p { margin:0 0 16px; }
+  .soft { color:var(--soft); font-size:1rem; }
+  textarea, input[type=text] { width:100%; font:inherit; color:inherit; background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px; }
+  textarea { height:180px; font:15px/1.5 ui-monospace,monospace; }
+  button { font:inherit; font-weight:600; min-height:52px; padding:10px 20px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:inherit; cursor:pointer; }
+  button.main { background:var(--go); color:var(--go-ink); border-color:var(--go); width:100%; min-height:72px; font-size:1.3rem; }
+  button:disabled { opacity:.45; cursor:default; }
+  #question:focus { outline:none; }
+  :focus-visible { outline:3px solid var(--go); outline-offset:2px; }
+  .field { margin:16px 0; }
+  .field label { display:block; font-weight:600; margin-bottom:4px; }
+  input[type=range] { width:100%; accent-color:var(--go); }
+  fieldset { border:0; padding:0; } legend { font-weight:600; padding:0; }
+  .field fieldset label, fieldset.field label { font-weight:400; padding:8px 0; margin:0; }
+  #choices { display:grid; gap:10px; margin:0 0 16px; }
+  #choices button { text-align:left; font-weight:400; overflow-wrap:anywhere; }
+  #choices button.good { border:2px solid var(--go); font-weight:600; }
+  .row { display:flex; flex-wrap:wrap; gap:10px; margin-top:16px; }
+  .row button { flex:1 1 130px; }
+  #question { font-size:1.6rem; line-height:1.3; font-weight:600; margin:20px 0; overflow-wrap:anywhere; }
+  #status { font-size:1.2rem; font-weight:600; }
+  #status.good { color:var(--go); } #status.bad { color:var(--bad); }
+  #heard, #answer { overflow-wrap:anywhere; }
+  #error { color:var(--bad); font-weight:600; }
+  a { color:var(--go); }
+  summary { cursor:pointer; padding:10px 0; font-weight:600; color:var(--go); }
+  details ul { margin:0 0 16px; padding-left:22px; } details li { margin-bottom:6px; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <section id="setup">
+    <h1>Flashcard Quiz</h1>
+    <p class="soft">It reads the question. You say the answer. It tells you if you're right.</p>
+    <div class="field">
+      <label for="file">Open your markdown file</label>
+      <input type="file" id="file" style="min-height:44px" accept=".md,.markdown,.txt,text/*">
+      <p class="soft" style="margin-top:4px">Works with Obsidian spaced repetition notes as they are.</p>
+      <details class="soft">
+        <summary>Why this card format?</summary>
+        <p>It comes from the <a href="https://github.com/st3v3nmw/obsidian-spaced-repetition" target="_blank" rel="noopener">Obsidian Spaced Repetition plugin</a>, so one note works in both places.</p>
+        <ul>
+          <li><b>question::answer</b> on one line</li>
+          <li><b>question:::answer</b> to be asked both ways</li>
+          <li>A line with only <b>?</b> between a longer question and its answer, or <b>??</b> to be asked both ways</li>
+          <li><b>==word==</b> in a sentence to blank out that word</li>
+        </ul>
+        <p>Leave a blank line between cards. Your results here don't change your review schedule in Obsidian.</p>
+      </details>
+    </div>
+    <div class="field">
+      <label for="deck">Or paste the cards</label>
+      <textarea id="deck" spellcheck="false" placeholder="#flashcards&#10;&#10;Capital of France::Paris&#10;&#10;What does a longer card&#10;look like?&#10;?&#10;The answer goes under the&#10;question mark line."></textarea>
+    </div>
+    <p id="preview" class="soft" aria-live="polite"></p>
+    <fieldset class="field">
+      <legend>How do you want to answer?</legend>
+      <label><input type="radio" name="mode" value="choice" checked> Multiple choice: say a number or letter</label>
+      <label><input type="radio" name="mode" value="open"> Say the answer yourself</label>
+    </fieldset>
+    <div class="field" id="strictField">
+      <label for="strict">How much of the answer you must say: <span id="strictOut"></span></label>
+      <input type="range" id="strict" min="30" max="100" step="10" value="60">
+    </div>
+    <div class="field">
+      <label for="pause">Silence that ends your answer: <span id="pauseOut"></span></label>
+      <input type="range" id="pause" min="1" max="6" step="0.5" value="2.5">
+    </div>
+    <div class="field"><label><input type="checkbox" id="shuffle" checked> Shuffle the cards</label></div>
+    <button class="main" id="start" disabled>Start</button>
+    <p class="soft" style="margin-top:16px">While it listens, you can say “repeat”, “skip”, “I don't know” or “stop”. Say “multiple choice” or “free answer” to switch from the next card. If it marked you wrong unfairly, say “count it” on the next question.</p>
+  </section>
+
+  <section id="quiz" aria-label="Quiz" hidden>
+    <p id="progress" class="soft"></p>
+    <h2 id="question" tabindex="-1"></h2>
+    <div id="choices" role="group" aria-label="Choices"></div>
+    <p id="status" aria-live="polite"></p>
+    <p id="heard" class="soft"></p>
+    <p id="answer"></p>
+    <form id="typed" class="field">
+      <label for="typedIn">Or type your answer</label>
+      <input type="text" id="typedIn" autocomplete="off">
+    </form>
+    <div class="row">
+      <button id="repeat">Repeat</button>
+      <button id="skip">Skip</button>
+      <button id="count" disabled>Count it</button>
+      <button id="stop">Stop</button>
+    </div>
+  </section>
+  <p id="error" role="alert"></p>
+</main>
+
+<script>
+/* ---------- Reading the markdown ---------- */
+function clean(s) {
+  return s
+    .replace(/\[\[(?:[^\]|]*\|)?([^\]]+)\]\]/g, '$1')
+    .replace(/==(\S(?:.*?\S)?)==/g, '$1')
+    .replace(/(^|\s)#flashcards\S*/gi, '$1')
+    .replace(/<\/?(details|summary|br|b|i|em|strong|p|div|span|u|sub|sup)\b[^>]*>/gi, ' ')
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/^\s*```.*$/gm, '')
+    .replace(/^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/gm, '')
+    .replace(/^\s*(?:#{1,6}|>)\s+/gm, '')
+    .replace(/\*\*|__|`|~~/g, '')
+    .replace(/(^|\s)[*_](\S(?:.*?\S)?)[*_](?=\W|$)/g, '$1$2')
+    .replace(/\s+/g, ' ').trim();
+}
+
+// Obsidian Spaced Repetition: q::a, q:::a (both ways), "?" or "??" on its own line, ==cloze==
+function parseObsidian(text) {
+  const out = [], block = [];
+  let fence = false;
+  const flush = () => {
+    const b = block.splice(0);
+    const at = b.findIndex(l => /^\s*\?{1,2}\s*$/.test(l));
+    if (at > 0) {
+      const q = b.slice(0, at).join('\n'), a = b.slice(at + 1).join('\n');
+      out.push({ q, a });
+      if (b[at].trim() === '??') out.push({ q: a, a: q });
+      return;
+    }
+    const rest = [];
+    let code = false;
+    for (const l of b) {
+      if (/^\s*```/.test(l)) { code = !code; continue; }
+      if (code) continue;
+      const m = l.match(/^(.+?)(:::?)(?!:)\s*(.+)$/);
+      if (m) {
+        out.push({ q: m[1], a: m[3] });
+        if (m[2] === ':::') out.push({ q: m[3], a: m[1] });
+      } else rest.push(l);
+    }
+    const body = rest.join('\n'), hole = /==(\S(?:[^=\n]*?\S)?)==/g;
+    for (const m of body.matchAll(hole))
+      out.push({ q: body.slice(0, m.index) + ' blank ' + body.slice(m.index + m[0].length), a: m[1] });
+  };
+  for (const l of text.split('\n')) {
+    if (/^\s*```/.test(l)) fence = !fence;
+    if (!fence && !l.trim()) flush(); else block.push(l);
+  }
+  flush();
+  return out;
+}
+
+function parseCards(text) {
+  text = text.replace(/\r\n?/g, '\n').replace(/^\uFEFF?---\n[\s\S]*?\n---\n/, '');
+  const obsidian = /#flashcards|<!--SR:|^\s*\?{1,2}\s*$/im.test(text);
+  text = text.replace(/[ \t]*<!--[\s\S]*?-->/g, '');
+  const lines = text.split('\n');
+  const finish = list => list
+    .map(c => ({ q: clean(c.q), a: clean(c.a) }))
+    .filter(c => c.q && c.a);
+  const isRule = l => /^\s*([-*_])(\s*\1){2,}\s*$/.test(l);
+
+  if (obsidian) {
+    const found = finish(parseObsidian(text));
+    if (found.length) return found;
+  }
+
+  // Q: ... / A: ...
+  const lab = /^[\s>#*_+-]*(?:\d+[.)]\s*)?[*_]*(question|answer|front|back|q|a)\s*\d*\s*[*_]*\s*[:.][*_]*\s*(.*)$/i;
+  let out = [], cur = null, side = null;
+  for (const l of lines) {
+    const m = l.match(lab);
+    if (m) {
+      if (/^(q|f)/i.test(m[1])) { cur = { q: m[2], a: '' }; out.push(cur); side = 'q'; }
+      else if (cur) { cur.a += (cur.a ? '\n' : '') + m[2]; side = 'a'; }
+    } else if (isRule(l) || /^#{1,6}\s/.test(l)) side = null;
+    else if (cur && side) cur[side] += '\n' + l;
+  }
+  out = finish(out);
+  if (out.length) return out;
+
+  // | question | answer |
+  const rows = lines.filter(l => /^\s*\|.*\|.*\|\s*$/.test(l))
+    .map(l => l.trim().slice(1, -1).split(/(?<!\\)\|/).map(c => c.replace(/\\\|/g, '|')));
+  const sep = rows.findIndex(r => r.every(c => /^\s*:?-+:?\s*$/.test(c)));
+  if (sep >= 0) {
+    out = finish(rows.slice(sep + 1).filter(r => !r.every(c => /^\s*:?-+:?\s*$/.test(c)))
+      .map(r => ({ q: r[0], a: r.slice(1).join(', ') })));
+    if (out.length) return out;
+  }
+
+  if (/\S::/.test(text) || /\S\s+::\s/.test(text)) {
+    out = finish(parseObsidian(text));
+    if (out.length > 1 || (out.length && lines.filter(l => l.trim()).length === 1)) return out;
+  }
+
+  // question → answer
+  out = finish(lines.map(l => l.match(/^(.+?)\s*(?:→|=>)\s*(.+)$/)).filter(Boolean).map(m => ({ q: m[1], a: m[2] })));
+  if (out.length > 1 || (out.length && lines.filter(l => l.trim()).length === 1)) return out;
+
+  // ## question, answer underneath
+  out = []; cur = null;
+  for (const l of lines) {
+    const m = l.match(/^#{1,6}\s+(.*)$/);
+    if (m) { cur = { q: m[1], a: '' }; out.push(cur); }
+    else if (cur && !isRule(l)) cur.a += '\n' + l;
+  }
+  out = finish(out);
+  if (out.length > 1) return out;
+
+  // Blocks: first line is the question, the rest is the answer
+  const body = lines.filter(l => !/^#\s/.test(l)).map(l => isRule(l) ? '' : l).join('\n');
+  const blocks = body.split(/\n\s*\n/).map(b => b.trim()).filter(Boolean);
+  if (blocks.length > 1 && blocks.every(b => !b.includes('\n'))) {
+    out = [];
+    for (let i = 0; i + 1 < blocks.length; i += 2) out.push({ q: blocks[i], a: blocks[i + 1] });
+    return finish(out);
+  }
+  return finish(blocks.map(b => { const [q, ...r] = b.split('\n'); return { q, a: r.join('\n') }; }));
+}
+
+/* ---------- Checking an answer ---------- */
+const STOP = new Set('a an the is are was were be been it its this that these those of to in on at by for with from as and or so if then than which who what when where how do does did has have had can will would um uh like you your i my we they them their there'.split(' '));
+const NUM = { zero:0, one:1, two:2, three:3, four:4, five:5, six:6, seven:7, eight:8, nine:9, ten:10, eleven:11, twelve:12, thirteen:13, fourteen:14, fifteen:15, sixteen:16, seventeen:17, eighteen:18, nineteen:19, twenty:20 };
+const NEG = /^(not|no|never|cannot|\w+n't)$/;
+
+function words(s) {
+  return s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[’‘]/g, "'").replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()
+    .replace(/(\d),(?=\d{3})/g, '$1').replace(/%/g, ' percent ')
+    .replace(/[^\p{L}\p{N}'.]+/gu, ' ').replace(/\.(?!\d)|(?<!\d)\./g, ' ')
+    .split(/\s+/).map(w => w.replace(/^'+|'+$|'s$/g, '')).filter(Boolean)
+    .map(w => Object.hasOwn(NUM, w) ? String(NUM[w]) : w);
+}
+const stem = w => w.length > 4 ? w.replace(/(ies|ied)$/, 'y').replace(/(ing|ed|es|s|ly)$/, '') : w.replace(/(?<=\w{2}[^s])s$/, '');
+function distance(a, b) {
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    for (let j = 1; j <= b.length; j++)
+      row[j] = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = row;
+  }
+  return prev[b.length];
+}
+function same(a, b) {
+  if (a === b) return true;
+  if (/\d/.test(a + b)) return false;
+  const x = stem(a), y = stem(b);
+  if (x === y) return true;
+  const n = Math.min(x.length, y.length);
+  return n >= 5 && distance(x, y) <= (n >= 8 ? 2 : 1);
+}
+function grade(said, answer, need) {
+  const s = words(said), a = words(answer);
+  if (!s.length || !a.length) return false;
+  if (s.join('') === a.join('')) return true;
+  let keys = [...new Set(a.filter(w => !STOP.has(w)))];
+  if (!keys.length) keys = [...new Set(a)];
+  // In short answers, a missing or extra "not" flips the meaning.
+  if (keys.length <= 4 && a.some(w => NEG.test(w)) !== s.some(w => NEG.test(w))) return false;
+  const joined = s.join('');
+  const hits = keys.filter(k => s.some(w => same(w, k)) || (k.length >= 5 && joined.includes(k))).length;
+  return hits / keys.length >= need - 1e-9;
+}
+
+/* ---------- Multiple choice ---------- */
+const lone = s => { const w = words(s); return w.length === 1 && /^[1-4]$/.test(w[0]) ? +w[0] : 0; };
+function makeChoices(card, deck) {
+  const key = s => words(s).join(' '), seen = new Set([key(card.a), key(card.q)]), others = [];
+  for (const c of [...deck].sort(() => Math.random() - .5))
+    if (!seen.has(key(c.a))) { seen.add(key(c.a)); others.push(c.a); }
+  // Similar lengths, so the right one doesn't stand out.
+  const gap = s => Math.abs(Math.log((s.length + 3) / (card.a.length + 3)));
+  const picks = [card.a, ...others.sort((x, y) => gap(x) - gap(y)).slice(0, 3)];
+  if (picks.length < 2) return null;
+  // An answer that is itself 1 to 4 sits at that number, so saying it is never ambiguous.
+  const slots = Array(picks.length).fill(null), loose = [];
+  for (const x of picks) { const n = lone(x); if (n && n <= slots.length) slots[n - 1] = x; else loose.push(x); }
+  loose.sort(() => Math.random() - .5);
+  return slots.map(x => x === null ? loose.pop() : x);
+}
+// Index of the choice that was said, or -1.
+function pick(said, choices) {
+  const alias = { won: '1', to: '2', too: '2', tree: '3', free: '3', for: '4', fore: '4' };
+  const w = words(said).filter(x => !/^(number|option|choice|answer|it's|its|it|is|the|i|think|say|um|uh)$/.test(x));
+  if (w.length === 1) {
+    const n = +(Object.hasOwn(alias, w[0]) ? alias[w[0]] : w[0]);
+    if (n >= 1 && n <= choices.length) return n - 1;
+  }
+  const full = choices.findIndex(c => words(c).join(' ') === words(said).join(' '));
+  if (full >= 0) return full;
+  const letter = { a: 0, b: 1, be: 1, bee: 1, c: 2, see: 2, sea: 2, d: 3, dee: 3 };
+  if (w.length === 1 && Object.hasOwn(letter, w[0]) && letter[w[0]] < choices.length) return letter[w[0]];
+  const hits = choices.map((c, i) => grade(said, c, .6) ? i : -1).filter(i => i >= 0);
+  return hits.length === 1 ? hits[0] : -1;
+}
+
+/* ---------- The page ---------- */
+if (typeof document !== 'undefined') {
+  const $ = id => document.getElementById(id);
+  const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const store = {
+    get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch {} }
+  };
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  // Only on the hosted page: it asks once before the microphone can be used.
+  const access = window.claude?.use ? window.claude.use('permissions').catch(() => null) : null;
+  let cards = [], run = 0, submit = null, lastMiss = null, score = null, wake = null, rec = null, micOff = !Rec;
+
+  function refresh() {
+    cards = parseCards($('deck').value);
+    $('start').disabled = !cards.length;
+    $('preview').textContent = cards.length
+      ? `${cards.length} card${cards.length === 1 ? '' : 's'} found. First one: “${cards[0].q}” Answer: “${cards[0].a}”`
+      : $('deck').value.trim() ? 'No cards found. Put each card on its own line as question::answer.' : '';
+    store.set('deck', $('deck').value);
+  }
+  function labels() {
+    $('strictOut').textContent = $('strict').value + '%';
+    $('pauseOut').textContent = $('pause').value + ' seconds';
+    store.set('strict', $('strict').value); store.set('pause', $('pause').value);
+  }
+  $('deck').value = store.get('deck') || '';
+  for (const k of ['strict', 'pause']) { if (store.get(k)) $(k).value = store.get(k); $(k).oninput = labels; }
+  $('deck').oninput = refresh;
+  $('file').onchange = async e => { const f = e.target.files[0]; if (f) { $('deck').value = await f.text(); refresh(); } };
+  const mode = () => document.querySelector('input[name=mode]:checked').value;
+  const modeChanged = () => { $('strictField').hidden = mode() === 'choice'; store.set('mode', mode()); };
+  for (const m of document.querySelectorAll('input[name=mode]')) { if (store.get('mode') === m.value) m.checked = true; m.onchange = modeChanged; }
+  modeChanged(); labels(); refresh();
+  if (micOff) $('error').textContent = 'This browser has no speech recognition, so you would have to type answers. Try Chrome, Edge or Safari.';
+
+  function status(text, kind = '') { $('status').textContent = text; $('status').className = kind; }
+
+  // Short pieces, because some browsers cut off long speech.
+  async function say(text, id) {
+    if (!window.speechSynthesis) return;
+    for (const part of text.match(/[^.!?;]+[.!?;]*(?:\s+|$)|.+?(?:\s|$)/g) || [text]) {
+      if (!/[\p{L}\p{N}]/u.test(part)) continue;
+      if (id !== run) return;
+      await new Promise(done => {
+        const u = window._utterance = new SpeechSynthesisUtterance(part);
+        u.lang = 'en-US';
+        const guard = setTimeout(done, 4000 + part.length * 120);
+        u.onend = u.onerror = () => { clearTimeout(guard); done(); };
+        speechSynthesis.speak(u);
+      });
+    }
+  }
+
+  // Resolves with what was said or typed, or '' after silence.
+  function listen(id, choices) {
+    return new Promise(resolve => {
+      let heard = '', timer, over = false;
+      const began = Date.now();
+      const end = text => {
+        if (over) return;
+        over = true; clearTimeout(timer); submit = null;
+        if (rec) { const r = rec; rec = null; r.onend = r.onresult = r.onerror = null; try { r.abort(); } catch {} }
+        resolve(text);
+      };
+      const idle = () => { if ($('typedIn').value) timer = setTimeout(idle, 3000); else end(heard); };
+      submit = end;
+      if (micOff) { status(choices ? 'Tap your answer' : 'Type your answer'); if (!choices) $('typedIn').focus(); return; }
+      status('Listening…');
+      timer = setTimeout(idle, 12000);
+      const open = () => {
+        if (over || id !== run) return;
+        const before = heard;
+        const r = rec = new Rec();
+        r.lang = 'en-US'; r.continuous = true; r.interimResults = true;
+        r.onresult = e => {
+          heard = (before + ' ' + Array.from(e.results, x => x[0].transcript).join(' ')).trim();
+          $('heard').textContent = 'Heard: ' + heard;
+          clearTimeout(timer);
+          timer = setTimeout(idle, choices && pick(heard, choices) >= 0 ? 900 : $('pause').value * 1000);
+        };
+        r.onerror = e => {
+          if (['not-allowed', 'service-not-allowed', 'audio-capture', 'network'].includes(e.error)) {
+            micOff = true; clearTimeout(timer);
+            $('error').textContent = e.error === 'network'
+              ? 'Speech recognition needs an internet connection. You can type answers for now.'
+              : 'The microphone is blocked. Allow it for this page, then reload. You can type answers for now.';
+            status('Type your answer');
+          }
+        };
+        r.onend = () => {
+          if (over || micOff) return;
+          if (heard) idle();
+          else if (Date.now() - began < 12000) setTimeout(open, 250);
+        };
+        try { r.start(); } catch { setTimeout(open, 400); }
+      };
+      open();
+    });
+  }
+
+  function command(said, card) {
+    const w = said.toLowerCase().replace(/[’‘]/g, "'").replace(/[^a-z' ]/g, '').trim();
+    if (w === words(card.a).join(' ')) return null;
+    if (/^(repeat|repeat that|repeat the question|say again|say that again)$/.test(w)) return 'repeat';
+    if (/^(skip|skip it|next|pass)$/.test(w)) return 'skip';
+    if (/^(stop|stop quiz|quit|pause)$/.test(w)) return 'stop';
+    if (/^(i don't know|i do not know|don't know|no idea|not sure|i'm not sure)$/.test(w)) return 'reveal';
+    if (/^(switch to )?multiple choice$/.test(w)) return 'choice';
+    if (/^(switch to )?free answers?$/.test(w)) return 'open';
+    if (/^(count it|count that|i was right)$/.test(w)) return 'count';
+    return null;
+  }
+
+  function countIt() {
+    if (!lastMiss) return false;
+    score.right++; score.missed = score.missed.filter(c => c !== lastMiss);
+    lastMiss = null; $('count').disabled = true;
+    return true;
+  }
+
+  async function ask(card, id) {
+    let silent = 0;
+    const choices = mode() === 'choice' ? makeChoices(card, cards) : null;
+    const script = choices ? card.q + ' ; ' + choices.map((c, i) => `${i + 1}: ${c}`).join(' ; ') : card.q;
+    $('choices').replaceChildren(...(choices || []).map((c, i) => {
+      const b = document.createElement('button');
+      b.textContent = `${i + 1}. ${c}`; b.onclick = () => submit && submit(String(i + 1));
+      return b;
+    }));
+    $('question').textContent = card.q; $('heard').textContent = ''; $('answer').textContent = '';
+    status('Reading…');
+    await say(script, id);
+    while (id === run) {
+      const said = await listen(id, choices);
+      if (id !== run) return;
+      if (!said) {
+        if (++silent < 2) { status("I didn't hear you"); await say("I didn't hear you. " + script, id); continue; }
+      }
+      const cmd = said ? command(said, card) : 'reveal';
+      if (cmd === 'stop') return stop();
+      if (cmd === 'skip') { score.skipped++; return; }
+      if (cmd === 'repeat') { status('Reading…'); await say(script, id); continue; }
+      if (cmd === 'choice' || cmd === 'open') {
+        document.querySelector(`input[name=mode][value=${cmd}]`).checked = true; modeChanged();
+        await say((cmd === 'choice' ? 'Multiple choice' : 'Free answer') + ' from the next card. ' + script, id); continue;
+      }
+      if (cmd === 'count') { const ok = countIt(); await say((ok ? 'Counted. ' : 'Nothing to count. ') + script, id); continue; }
+      const chosen = choices && !cmd ? pick(said, choices) : -1;
+      if (choices && !cmd && chosen < 0 && ++silent < 3) {
+        status('Say a number'); await say(`I heard: ${said}. Say a number from 1 to ${choices.length}.`, id); continue;
+      }
+      if (choices) { const b = $('choices').children[choices.indexOf(card.a)]; b.className = 'good'; b.textContent += ' (correct)'; }
+      if (!cmd && (choices ? choices[chosen] === card.a : grade(said, card.a, $('strict').value / 100))) {
+        lastMiss = null; $('count').disabled = true;
+        score.right++; status('Right', 'good'); $('answer').textContent = card.a;
+        await say('Right.', id);
+      } else {
+        lastMiss = card; $('count').disabled = false;
+        score.missed.push(card); status(cmd ? 'Here it is' : 'Not quite', 'bad'); $('answer').textContent = card.a;
+        await say((cmd ? "It's: " : "Not quite. It's: ") + card.a, id);
+      }
+      await wait(500);
+      return;
+    }
+  }
+
+  // At the end: a yes starts the whole deck over. A no, or silence twice, ends the quiz.
+  async function again(id) {
+    const prompt = 'Do you want to go again? Say yes or no.';
+    $('progress').textContent = ''; $('question').textContent = 'Do you want to go again?';
+    $('answer').textContent = '';
+    $('choices').replaceChildren(...['Yes', 'No'].map(x => {
+      const b = document.createElement('button');
+      b.textContent = x; b.onclick = () => submit && submit(x);
+      return b;
+    }));
+    for (let tries = 0; tries < 2 && id === run; tries++) {
+      $('heard').textContent = ''; status('Reading…');
+      await say(prompt, id);
+      const said = (await listen(id, ['Yes', 'No'])).toLowerCase();
+      if (id !== run) return false;
+      if (/\b(no|nope|nah|not|stop|quit|skip|done)\b/.test(said)) break;
+      if (/\b(yes|yeah|yep|yup|sure|ok|okay|again|start over|restart|please)\b/.test(said)) return true;
+    }
+    if (id === run) await say('Okay, stopping.', id);
+    return false;
+  }
+
+  async function keepAwake() { try { wake = await navigator.wakeLock.request('screen'); } catch {} }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('quiz').hidden) keepAwake(); });
+
+  async function start() {
+    const id = ++run;
+    $('start').disabled = true;
+    if (access && !micOff) {
+      try {
+        const gate = await Promise.race([access, wait(5000)]);
+        const got = gate && await gate.request(['speech']);
+        if (got && got.speech !== 'granted') {
+          micOff = true;
+          $('error').textContent = 'No microphone here. Open this page in Chrome or Safari, not inside the Claude app, and allow the microphone. You can still tap or type.';
+        }
+      } catch {}
+    }
+    $('start').disabled = false;
+    if (id !== run) return;
+    $('setup').hidden = true; $('quiz').hidden = false; if (!micOff) $('error').textContent = '';
+    $('question').textContent = 'Starting'; $('question').focus();
+    keepAwake();
+    do {
+    let deck = [...cards];
+    for (let round = 1; deck.length && id === run; round++) {
+      if ($('shuffle').checked)
+        for (let i = deck.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [deck[i], deck[j]] = [deck[j], deck[i]]; }
+      score = { right: 0, skipped: 0, missed: [] }; lastMiss = null; $('count').disabled = true;
+      for (let i = 0; i < deck.length && id === run; i++) {
+        $('progress').textContent = `${round > 1 ? 'Review: ' : ''}Card ${i + 1} of ${deck.length}. ${score.right} right.`;
+        await ask(deck[i], id);
+      }
+      if (id !== run) return;
+      const missed = score.missed;
+      const line = `You got ${score.right} of ${deck.length}.` + (missed.length ? ` Let's go over the ${missed.length === 1 ? 'one' : missed.length} you missed.` : ' All done.');
+      status(line); await say(line, id);
+      deck = missed;
+    }
+    } while (id === run && await again(id));
+    if (id === run) stop();
+  }
+  function stop() {
+    run++;
+    if (submit) submit('');
+    if (window.speechSynthesis) speechSynthesis.cancel();
+    if (wake) { wake.release().catch(() => {}); wake = null; }
+    $('quiz').hidden = true; $('setup').hidden = false; $('start').focus();
+  }
+  $('start').onclick = start;
+  $('stop').onclick = stop;
+  $('repeat').onclick = () => submit && submit('repeat');
+  $('skip').onclick = () => submit && submit('skip');
+  $('count').onclick = countIt;
+  $('typed').onsubmit = e => { e.preventDefault(); const v = $('typedIn').value.trim(); if (v && submit) { $('typedIn').value = ''; submit(v); } };
+}
+</script>
+</body>
+</html>

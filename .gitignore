@@ -1,0 +1,5 @@
+node_modules/
+.DS_Store
+
+# Your real cards stay out of the public site
+cards/
